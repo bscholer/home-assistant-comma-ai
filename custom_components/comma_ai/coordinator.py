@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -52,6 +52,8 @@ class CommaDevice(TypedDict):
     requested_upload_count: int | None
     requested_upload_progress: float | None
     requested_upload_batch_progress: float | None
+    requested_upload_last_success: str | None
+    requested_upload_stale: bool
 
 
 class AthenaData(TypedDict):
@@ -139,6 +141,52 @@ class UploadBatch:
         return round((cleared + partial) / len(self.seen) * 100, 1)
 
 
+class UploadPoll:
+    """Independent per-device upload polling and bounded stale-data retention."""
+
+    def __init__(self) -> None:
+        self.batch = UploadBatch()
+        self.next_due = float("-inf")
+        self.last_success_at = float("-inf")
+        self.last_success: str | None = None
+        self.failures = 0
+        self.reading: tuple[str | None, int | None, float | None, float | None] = (
+            None, None, None, None
+        )
+
+    def record(self, uploads: list[dict[str, Any]] | None, now: float) -> None:
+        """Schedule the next poll based on activity or consecutive failures."""
+        if uploads is None:
+            self.failures += 1
+            # One, two, four, then five minutes; never exceed slow Athena cadence.
+            interval = min(UPDATE_INTERVAL * 2 ** min(self.failures - 1, 3), ATHENA_UPDATE_INTERVAL)
+        else:
+            self.failures = 0
+            status, count, progress = _summarize_requested_uploads(uploads)
+            self.reading = status, count, progress, self.batch.update(uploads)
+            self.last_success_at = now
+            self.last_success = datetime.now(timezone.utc).isoformat()
+            interval = UPDATE_INTERVAL if uploads else ATHENA_UPDATE_INTERVAL
+        self.next_due = now + interval
+
+    def values(self, now: float) -> tuple[str | None, int | None, float | None, float | None]:
+        """Keep recent values for brief failures, but never indefinitely."""
+        if self.failures and now - self.last_success_at >= 2 * UPDATE_INTERVAL:
+            return None, None, None, None
+        return self.reading
+
+
+def _is_stock_openpilot(remote: Any) -> bool:
+    """Recognize the official repository, not similarly named forks."""
+    if not isinstance(remote, str):
+        return False
+    normalized = remote.lower().strip().rstrip("/")
+    for prefix in ("https://", "http://", "ssh://git@", "git@"):
+        normalized = normalized.removeprefix(prefix)
+    normalized = normalized.replace("github.com:", "github.com/", 1).removesuffix(".git")
+    return normalized == "github.com/commaai/openpilot"
+
+
 class CommaCoordinatorData(TypedDict):
     """Type for coordinator data."""
 
@@ -165,7 +213,7 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
         self.api_client = api_client
         self._athena_cache: dict[str, AthenaData] = {}
         self._athena_fetched_at = float("-inf")
-        self._upload_batches: dict[str, UploadBatch] = {}
+        self._upload_polls: dict[str, UploadPoll] = {}
 
     async def _async_update_data(self) -> CommaCoordinatorData:
         """Fetch data from API."""
@@ -193,6 +241,7 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
             athena_tasks = {}
             upload_tasks = {}
             routes_tasks = {}
+            now = time.monotonic()
             async with asyncio.TaskGroup() as tg:
                 for device in devices_list:
                     dongle_id = device["dongle_id"]
@@ -206,9 +255,11 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
                         athena_tasks[dongle_id] = tg.create_task(
                             self._get_athena_data(dongle_id)
                         )
-                    upload_tasks[dongle_id] = tg.create_task(
-                        self._get_requested_uploads(dongle_id)
-                    )
+                    poll = self._upload_polls.setdefault(dongle_id, UploadPoll())
+                    if now >= poll.next_due:
+                        upload_tasks[dongle_id] = tg.create_task(
+                            self._get_requested_uploads(dongle_id)
+                        )
                     routes_tasks[dongle_id] = tg.create_task(
                         self._get_device_routes(dongle_id)
                     )
@@ -216,20 +267,20 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
                 self._athena_cache = {d: t.result() for d, t in athena_tasks.items()}
                 self._athena_fetched_at = time.monotonic()
             
-            self._upload_batches = {
-                dongle_id: batch for dongle_id, batch in self._upload_batches.items()
-                if dongle_id in upload_tasks
+            self._upload_polls = {
+                dongle_id: poll for dongle_id, poll in self._upload_polls.items()
+                if dongle_id in stats_tasks
             }
+            for dongle_id, task in upload_tasks.items():
+                self._upload_polls[dongle_id].record(task.result(), now)
             for device in devices_list:
                 dongle_id = device["dongle_id"]
                 stats = stats_tasks[dongle_id].result()
                 location = location_tasks[dongle_id].result()
                 athena = self._athena_cache.get(dongle_id, NO_ATHENA_DATA)
                 latest_route = self._latest_route(routes_tasks[dongle_id].result())
-                uploads = upload_tasks[dongle_id].result()
-                status, count, progress = _summarize_requested_uploads(uploads)
-                batch = self._upload_batches.setdefault(dongle_id, UploadBatch())
-                batch_progress = batch.update(uploads)
+                poll = self._upload_polls[dongle_id]
+                status, count, progress, batch_progress = poll.values(now)
                 
                 devices[dongle_id] = CommaDevice(
                     dongle_id=dongle_id,
@@ -258,6 +309,8 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
                     requested_upload_count=count,
                     requested_upload_progress=progress,
                     requested_upload_batch_progress=batch_progress,
+                    requested_upload_last_success=poll.last_success,
+                    requested_upload_stale=poll.failures > 0,
                 )
 
             return CommaCoordinatorData(
@@ -323,7 +376,7 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
             car_battery_voltage=panda_states[0]["voltage"] / 1000 if panda_states else None,
             car_running=device_state.get("started") if device_state else None,
             panda_state=panda_states[0] if panda_states else None,
-            driving_model=await self._get_driving_model(dongle_id),
+            driving_model=await self._get_driving_model(dongle_id, bool(device_state or panda_states)),
         )
 
     async def _get_requested_uploads(self, dongle_id: str) -> list[dict[str, Any]] | None:
@@ -334,7 +387,7 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
             _LOGGER.debug("Could not fetch requested uploads for %s", dongle_id)
             return None
 
-    async def _get_driving_model(self, dongle_id: str) -> str | None:
+    async def _get_driving_model(self, dongle_id: str, reachable: bool) -> str | None:
         """Get the active driving model, or None when it is not reported.
 
         The ``modelManagerSP`` message is large and only published by sunnypilot
@@ -349,5 +402,16 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
             raise
         except Exception:
             _LOGGER.debug("Could not fetch model manager for %s", dongle_id)
-            return None
-        return _get_active_model_display_name(model_manager)
+            model_manager = None
+        model = _get_active_model_display_name(model_manager)
+        if model or not reachable:
+            return model
+        # Query the running software, not the most recently uploaded route.
+        try:
+            response = await self.api_client.athena_rpc(dongle_id, "getVersion", timeout=10)
+            version = response.get("result")
+            if isinstance(version, dict) and _is_stock_openpilot(version.get("remote")):
+                return "Not applicable"
+        except Exception:
+            _LOGGER.debug("Could not identify running software for %s", dongle_id)
+        return None

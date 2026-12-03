@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Driving model reports Not applicable for live-confirmed stock openpilot instead of unknown.
+- Adapt upload polling to activity and failures; retain recent readings briefly and mark stale data explicitly.
+
 ### Changed
 - Poll requested upload telemetry every 60 seconds independently of other Athena sensors; clarify active-file progress and add a file-weighted observed batch clearance estimate.
 

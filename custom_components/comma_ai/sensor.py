@@ -166,6 +166,10 @@ SENSOR_DESCRIPTIONS: tuple[CommaSensorEntityDescription, ...] = (
         options=["idle", "queued", "uploading", "retrying"],
         icon="mdi:cloud-upload-outline",
         value_fn=lambda device: device["requested_upload_status"],
+        extra_values_fn=lambda device: {
+            "last_successful_update": device["requested_upload_last_success"],
+            "stale": device["requested_upload_stale"],
+        },
     ),
     CommaSensorEntityDescription(
         key="requested_upload_count",

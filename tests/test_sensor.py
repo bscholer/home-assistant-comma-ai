@@ -88,17 +88,18 @@ async def test_driving_model(hass: HomeAssistant, aioclient_mock) -> None:
     )
 
 
-async def test_driving_model_unknown_without_model_manager(
+async def test_driving_model_not_applicable_on_stock_openpilot(
     hass: HomeAssistant, aioclient_mock
 ) -> None:
-    """Stock openpilot does not publish modelManagerSP, so the sensor is unknown."""
+    """Live version metadata confirms stock openpilot without modelManagerSP."""
     await _setup(
         hass,
         aioclient_mock,
-        athena={"result": {"deviceState": {"started": False}, "pandaStates": []}},
+        athena={"result": {"deviceState": {"started": False}, "pandaStates": [],
+                           "remote": "github.com/commaai/openpilot"}},
     )
 
-    assert _state(hass, "sensor", "driving_model").state == "unknown"
+    assert _state(hass, "sensor", "driving_model").state == "Not applicable"
 
 
 async def test_car_stopped(hass: HomeAssistant, aioclient_mock) -> None:
@@ -121,6 +122,7 @@ async def test_unreachable_device_is_unknown_not_off(
 
     assert _state(hass, "binary_sensor", "car_running").state == "unknown"
     assert _state(hass, "sensor", "car_battery_voltage").state == "unknown"
+    assert _state(hass, "sensor", "driving_model").state == "unknown"
 
 
 async def test_device_tracker_location(hass: HomeAssistant, aioclient_mock) -> None:
@@ -180,3 +182,14 @@ async def test_requested_upload_batch_progress_sensor(
     await _setup(hass, aioclient_mock)
     state = _state(hass, "sensor", "requested_upload_batch_progress")
     assert float(state.state) == 25.0
+
+
+async def test_driving_model_unknown_for_unidentified_software(
+    hass: HomeAssistant, aioclient_mock
+) -> None:
+    """A missing model on a live unidentified or nonstock build remains unknown."""
+    await _setup(
+        hass, aioclient_mock,
+        athena={"result": {"deviceState": {"started": False}, "remote": "github.com/example/fork"}},
+    )
+    assert _state(hass, "sensor", "driving_model").state == "unknown"
