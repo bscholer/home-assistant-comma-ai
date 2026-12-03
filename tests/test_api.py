@@ -79,3 +79,21 @@ async def test_athena_401_raises_auth_error(client, aioclient_mock) -> None:
 
     with pytest.raises(CommaAuthError):
         await client.get_athena_message(DONGLE_ID, "deviceState")
+
+
+async def test_requested_uploads_strips_sensitive_metadata(client, aioclient_mock) -> None:
+    """Only upload status metadata survives the RPC response."""
+    aioclient_mock.post(
+        f"{ATHENA}/{DONGLE_ID}",
+        json={"result": [{"current": True, "progress": 0.25, "retry_count": 0,
+                          "url": "https://example.invalid/signed", "headers": {"secret": "x"}}]},
+    )
+    assert await client.get_requested_uploads(DONGLE_ID) == [
+        {"current": True, "progress": 0.25, "retry_count": 0}
+    ]
+
+
+async def test_requested_uploads_returns_unknown_for_rpc_error(client, aioclient_mock) -> None:
+    """An unsupported RPC is not an empty queue."""
+    aioclient_mock.post(f"{ATHENA}/{DONGLE_ID}", json={"error": {"code": -32601}})
+    assert await client.get_requested_uploads(DONGLE_ID) is None

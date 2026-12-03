@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Requested upload status, pending file count and active file progress sensors via Athena. Background driving-data uploads are not included.
+
 ### Planned
 - Historical route visualization
 - Navigation destination setting

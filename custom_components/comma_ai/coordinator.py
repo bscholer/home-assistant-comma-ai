@@ -48,6 +48,9 @@ class CommaDevice(TypedDict):
     car_running: bool | None
     panda_state: dict[str, Any] | None
     driving_model: str | None
+    requested_upload_status: str | None
+    requested_upload_count: int | None
+    requested_upload_progress: float | None
 
 
 class AthenaData(TypedDict):
@@ -57,10 +60,14 @@ class AthenaData(TypedDict):
     car_running: bool | None
     panda_state: dict[str, Any] | None
     driving_model: str | None
+    requested_upload_status: str | None
+    requested_upload_count: int | None
+    requested_upload_progress: float | None
 
 
 NO_ATHENA_DATA = AthenaData(
-    car_battery_voltage=None, car_running=None, panda_state=None, driving_model=None
+    car_battery_voltage=None, car_running=None, panda_state=None, driving_model=None,
+    requested_upload_status=None, requested_upload_count=None, requested_upload_progress=None,
 )
 
 
@@ -76,6 +83,31 @@ def _get_active_model_display_name(model_manager: dict[str, Any] | None) -> str 
     if not active_bundle:
         return None
     return active_bundle.get("displayName")
+
+
+def _summarize_requested_uploads(
+    uploads: list[dict[str, Any]] | None,
+) -> tuple[str | None, int | None, float | None]:
+    """Summarize only Athena-requested transfers (not background logger uploads)."""
+    if uploads is None:
+        return None, None, None
+    active = [item for item in uploads if item.get("current") is True]
+    progress = [
+        float(item["progress"]) for item in active
+        if isinstance(item.get("progress"), (int, float))
+        and 0 <= item["progress"] <= 1
+    ]
+    if active:
+        status = "uploading"
+    elif any(isinstance(item.get("retry_count"), int) and item["retry_count"] > 0 for item in uploads):
+        status = "retrying"
+    elif uploads:
+        status = "queued"
+    else:
+        status = "idle"
+    # Equal-weighted active file progress, not a byte-weighted backlog percentage.
+    percent = round(sum(progress) / len(progress) * 100, 1) if progress else None
+    return status, len(uploads), percent
 
 
 class CommaCoordinatorData(TypedDict):
@@ -180,6 +212,9 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
                     car_running=athena["car_running"],
                     panda_state=athena["panda_state"],
                     driving_model=athena["driving_model"],
+                    requested_upload_status=athena["requested_upload_status"],
+                    requested_upload_count=athena["requested_upload_count"],
+                    requested_upload_progress=athena["requested_upload_progress"],
                 )
 
             return CommaCoordinatorData(
@@ -241,12 +276,28 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
             return NO_ATHENA_DATA
 
         _LOGGER.debug("Athena pandaStates for %s: %s", dongle_id, panda_states)
+        model, uploads = await asyncio.gather(
+            self._get_driving_model(dongle_id),
+            self._get_requested_uploads(dongle_id),
+        )
+        status, count, progress = _summarize_requested_uploads(uploads)
         return AthenaData(
             car_battery_voltage=panda_states[0]["voltage"] / 1000 if panda_states else None,
             car_running=device_state.get("started") if device_state else None,
             panda_state=panda_states[0] if panda_states else None,
-            driving_model=await self._get_driving_model(dongle_id),
+            driving_model=model,
+            requested_upload_status=status,
+            requested_upload_count=count,
+            requested_upload_progress=progress,
         )
+
+    async def _get_requested_uploads(self, dongle_id: str) -> list[dict[str, Any]] | None:
+        """Keep unsupported or unavailable upload RPCs isolated from other sensors."""
+        try:
+            return await self.api_client.get_requested_uploads(dongle_id)
+        except Exception:
+            _LOGGER.debug("Could not fetch requested uploads for %s", dongle_id)
+            return None
 
     async def _get_driving_model(self, dongle_id: str) -> str | None:
         """Get the active driving model, or None when it is not reported.

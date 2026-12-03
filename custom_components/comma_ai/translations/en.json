@@ -101,6 +101,21 @@
       },
       "week_routes": {
         "name": "Routes this week"
+      },
+      "requested_upload_status": {
+        "name": "Requested upload status",
+        "state": {
+          "idle": "Idle",
+          "queued": "Queued",
+          "uploading": "Uploading",
+          "retrying": "Retrying"
+        }
+      },
+      "requested_upload_count": {
+        "name": "Requested upload count"
+      },
+      "requested_upload_progress": {
+        "name": "Requested upload progress"
       }
     },
     "device_tracker": {

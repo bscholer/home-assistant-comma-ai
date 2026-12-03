@@ -12,7 +12,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfElectricPotential, UnitOfLength, UnitOfTime
+from homeassistant.const import PERCENTAGE, UnitOfElectricPotential, UnitOfLength, UnitOfTime
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -158,6 +158,29 @@ SENSOR_DESCRIPTIONS: tuple[CommaSensorEntityDescription, ...] = (
         translation_key="driving_model",
         icon="mdi:brain",
         value_fn=lambda device: device["driving_model"],
+    ),
+    CommaSensorEntityDescription(
+        key="requested_upload_status",
+        translation_key="requested_upload_status",
+        device_class=SensorDeviceClass.ENUM,
+        options=["idle", "queued", "uploading", "retrying"],
+        icon="mdi:cloud-upload-outline",
+        value_fn=lambda device: device["requested_upload_status"],
+    ),
+    CommaSensorEntityDescription(
+        key="requested_upload_count",
+        translation_key="requested_upload_count",
+        icon="mdi:tray-arrow-up",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda device: device["requested_upload_count"],
+    ),
+    CommaSensorEntityDescription(
+        key="requested_upload_progress",
+        translation_key="requested_upload_progress",
+        icon="mdi:progress-upload",
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=1,
+        value_fn=lambda device: device["requested_upload_progress"],
     ),
     # All-time stats
     CommaSensorEntityDescription(
