@@ -115,7 +115,10 @@ class CommaAPIClient:
         """Read Athena-requested transfers; never expose signed URLs or headers."""
         response = await self.athena_rpc(dongle_id, "listUploadQueue", timeout=15)
         result = response.get("result")
-        if not isinstance(result, list) or not all(isinstance(item, dict) for item in result):
+        if not isinstance(result, list) or not all(
+            isinstance(item, dict) and isinstance(item.get("current"), bool)
+            for item in result
+        ):
             return None
         return [
             {key: item.get(key) for key in ("current", "progress", "retry_count")}
