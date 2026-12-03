@@ -7,6 +7,7 @@ from unittest.mock import patch
 from custom_components.comma_ai.const import DOMAIN
 from custom_components.comma_ai.coordinator import (
     CommaDataUpdateCoordinator,
+    UploadBatch,
     _get_active_model_display_name,
 )
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
@@ -171,7 +172,7 @@ async def test_athena_fetched_right_after_boot(
 async def test_athena_throttled_between_polls(
     hass: HomeAssistant, aioclient_mock
 ) -> None:
-    """Athena is not called again within the athena interval."""
+    """Only the requested upload RPC is called again between slow Athena polls."""
     register_api(aioclient_mock)
     entry = make_entry()
     await _setup(hass, entry)
@@ -182,7 +183,7 @@ async def test_athena_throttled_between_polls(
     first = athena_calls()
     assert first > 0
     await entry.runtime_data.coordinator.async_refresh()
-    assert athena_calls() == first
+    assert athena_calls() == first + 1
 
 
 async def test_athena_offline_device_does_not_fail_update(
@@ -197,3 +198,24 @@ async def test_athena_offline_device_does_not_fail_update(
     device = entry.runtime_data.coordinator.data["devices"][DONGLE_ID]
     assert device["car_running"] is None
     assert device["car_battery_voltage"] is None
+
+
+def test_upload_batch_tracks_clearance_and_new_arrivals() -> None:
+    """Queue estimate counts observed files, including partial active progress."""
+    batch = UploadBatch()
+    first = {"id": "a", "current": True, "progress": 0.5}
+    second = {"id": "b", "current": False, "progress": 0}
+    third = {"id": "c", "current": False, "progress": 0}
+    assert batch.update([first, second]) == 25.0
+    assert batch.update([second]) == 50.0
+    assert batch.update([second, third]) == 33.3
+    assert batch.update(None) is None
+    assert batch.update([third]) == 66.7
+    assert batch.update([]) == 100.0
+    assert batch.update([third]) == 0.0
+
+
+def test_upload_batch_missing_identifier_returns_unknown() -> None:
+    """Do not claim overall progress if the files cannot be tracked."""
+    batch = UploadBatch()
+    assert batch.update([{"current": True, "progress": 0.5}]) is None

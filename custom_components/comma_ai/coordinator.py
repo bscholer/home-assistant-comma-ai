@@ -51,6 +51,7 @@ class CommaDevice(TypedDict):
     requested_upload_status: str | None
     requested_upload_count: int | None
     requested_upload_progress: float | None
+    requested_upload_batch_progress: float | None
 
 
 class AthenaData(TypedDict):
@@ -60,14 +61,10 @@ class AthenaData(TypedDict):
     car_running: bool | None
     panda_state: dict[str, Any] | None
     driving_model: str | None
-    requested_upload_status: str | None
-    requested_upload_count: int | None
-    requested_upload_progress: float | None
 
 
 NO_ATHENA_DATA = AthenaData(
     car_battery_voltage=None, car_running=None, panda_state=None, driving_model=None,
-    requested_upload_status=None, requested_upload_count=None, requested_upload_progress=None,
 )
 
 
@@ -110,6 +107,38 @@ def _summarize_requested_uploads(
     return status, len(uploads), percent
 
 
+class UploadBatch:
+    """Track an observed queue until empty; each transfer has equal weight."""
+
+    def __init__(self) -> None:
+        self.seen: set[str] = set()
+
+    def update(self, uploads: list[dict[str, Any]] | None) -> float | None:
+        """Return observed queue clearance, including partial active progress.
+
+        A disappearance can be completion, cancellation or removal. A new file
+        expands the batch; a retry can lower progress. Never infer bytes.
+        """
+        if uploads is None:
+            return None
+        if not uploads:
+            self.seen.clear()
+            return 100.0
+        if any(not isinstance(item.get("id"), str) or not item["id"] for item in uploads):
+            return None
+        current = {item["id"]: item for item in uploads}
+        self.seen.update(current)
+        cleared = len(self.seen - current.keys())
+        partial = sum(
+            float(item["progress"])
+            for item in current.values()
+            if item.get("current") is True
+            and isinstance(item.get("progress"), (int, float))
+            and 0 <= item["progress"] <= 1
+        )
+        return round((cleared + partial) / len(self.seen) * 100, 1)
+
+
 class CommaCoordinatorData(TypedDict):
     """Type for coordinator data."""
 
@@ -136,6 +165,7 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
         self.api_client = api_client
         self._athena_cache: dict[str, AthenaData] = {}
         self._athena_fetched_at = float("-inf")
+        self._upload_batches: dict[str, UploadBatch] = {}
 
     async def _async_update_data(self) -> CommaCoordinatorData:
         """Fetch data from API."""
@@ -161,6 +191,7 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
             # athena goes over the device's own (often metered) connection, so poll it less often
             fetch_athena = time.monotonic() - self._athena_fetched_at >= ATHENA_UPDATE_INTERVAL
             athena_tasks = {}
+            upload_tasks = {}
             routes_tasks = {}
             async with asyncio.TaskGroup() as tg:
                 for device in devices_list:
@@ -175,6 +206,9 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
                         athena_tasks[dongle_id] = tg.create_task(
                             self._get_athena_data(dongle_id)
                         )
+                    upload_tasks[dongle_id] = tg.create_task(
+                        self._get_requested_uploads(dongle_id)
+                    )
                     routes_tasks[dongle_id] = tg.create_task(
                         self._get_device_routes(dongle_id)
                     )
@@ -182,12 +216,20 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
                 self._athena_cache = {d: t.result() for d, t in athena_tasks.items()}
                 self._athena_fetched_at = time.monotonic()
             
+            self._upload_batches = {
+                dongle_id: batch for dongle_id, batch in self._upload_batches.items()
+                if dongle_id in upload_tasks
+            }
             for device in devices_list:
                 dongle_id = device["dongle_id"]
                 stats = stats_tasks[dongle_id].result()
                 location = location_tasks[dongle_id].result()
                 athena = self._athena_cache.get(dongle_id, NO_ATHENA_DATA)
                 latest_route = self._latest_route(routes_tasks[dongle_id].result())
+                uploads = upload_tasks[dongle_id].result()
+                status, count, progress = _summarize_requested_uploads(uploads)
+                batch = self._upload_batches.setdefault(dongle_id, UploadBatch())
+                batch_progress = batch.update(uploads)
                 
                 devices[dongle_id] = CommaDevice(
                     dongle_id=dongle_id,
@@ -212,9 +254,10 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
                     car_running=athena["car_running"],
                     panda_state=athena["panda_state"],
                     driving_model=athena["driving_model"],
-                    requested_upload_status=athena["requested_upload_status"],
-                    requested_upload_count=athena["requested_upload_count"],
-                    requested_upload_progress=athena["requested_upload_progress"],
+                    requested_upload_status=status,
+                    requested_upload_count=count,
+                    requested_upload_progress=progress,
+                    requested_upload_batch_progress=batch_progress,
                 )
 
             return CommaCoordinatorData(
@@ -276,19 +319,11 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
             return NO_ATHENA_DATA
 
         _LOGGER.debug("Athena pandaStates for %s: %s", dongle_id, panda_states)
-        model, uploads = await asyncio.gather(
-            self._get_driving_model(dongle_id),
-            self._get_requested_uploads(dongle_id),
-        )
-        status, count, progress = _summarize_requested_uploads(uploads)
         return AthenaData(
             car_battery_voltage=panda_states[0]["voltage"] / 1000 if panda_states else None,
             car_running=device_state.get("started") if device_state else None,
             panda_state=panda_states[0] if panda_states else None,
-            driving_model=model,
-            requested_upload_status=status,
-            requested_upload_count=count,
-            requested_upload_progress=progress,
+            driving_model=await self._get_driving_model(dongle_id),
         )
 
     async def _get_requested_uploads(self, dongle_id: str) -> list[dict[str, Any]] | None:

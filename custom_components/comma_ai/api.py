@@ -121,7 +121,7 @@ class CommaAPIClient:
         ):
             return None
         return [
-            {key: item.get(key) for key in ("current", "progress", "retry_count")}
+            {key: item.get(key) for key in ("id", "current", "progress", "retry_count")}
             for item in result
         ]
 

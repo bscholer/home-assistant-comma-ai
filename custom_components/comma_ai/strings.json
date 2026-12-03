@@ -115,7 +115,10 @@
         "name": "Requested upload count"
       },
       "requested_upload_progress": {
-        "name": "Requested upload progress"
+        "name": "Active requested upload progress"
+      },
+      "requested_upload_batch_progress": {
+        "name": "Requested upload batch progress estimate"
       }
     },
     "device_tracker": {
