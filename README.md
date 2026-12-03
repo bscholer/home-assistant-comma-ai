@@ -78,6 +78,13 @@ For each comma.ai device, the following entities will be created:
 - `sensor.<device_name>_last_location_time` - Last location update timestamp
 - `sensor.<device_name>_driving_model` - The active driving model, when the device runs sunnypilot or a fork that publishes it (stock openpilot reports no model)
 
+#### Requested Uploads
+- `sensor.<device_name>_requested_upload_status` - Idle, queued, uploading, or retrying
+- `sensor.<device_name>_requested_upload_count` - Number of requested transfers still in the queue, including active transfers
+- `sensor.<device_name>_requested_upload_progress` - Average progress of active requested transfers, in percent; unknown when none are active
+
+These read the device's Athena `listUploadQueue` RPC every five minutes. An offline device or unsupported RPC reports unknown, not idle. These sensors exclude automatic background driving-data uploads (loggerd), and do not estimate bytes remaining or ETA.
+
 #### All-Time Statistics
 - `sensor.<device_name>_total_distance` - Total distance driven with openpilot (shown in km or miles, following your Home Assistant unit system)
 - `sensor.<device_name>_total_minutes` - Total time driven with openpilot (shown in days by default; the native unit is minutes, so you can change the display unit in the entity settings)
