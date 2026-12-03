@@ -182,6 +182,14 @@ SENSOR_DESCRIPTIONS: tuple[CommaSensorEntityDescription, ...] = (
         suggested_display_precision=1,
         value_fn=lambda device: device["requested_upload_progress"],
     ),
+    CommaSensorEntityDescription(
+        key="requested_upload_batch_progress",
+        translation_key="requested_upload_batch_progress",
+        icon="mdi:chart-donut",
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=1,
+        value_fn=lambda device: device["requested_upload_batch_progress"],
+    ),
     # All-time stats
     CommaSensorEntityDescription(
         key="total_distance",

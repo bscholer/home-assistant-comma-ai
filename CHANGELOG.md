@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Poll requested upload telemetry every 60 seconds independently of other Athena sensors; clarify active-file progress and add a file-weighted observed batch clearance estimate.
+
 ### Added
 - Requested upload status, pending file count and active file progress sensors via Athena. Background driving-data uploads are not included.
 

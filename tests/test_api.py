@@ -85,11 +85,11 @@ async def test_requested_uploads_strips_sensitive_metadata(client, aioclient_moc
     """Only upload status metadata survives the RPC response."""
     aioclient_mock.post(
         f"{ATHENA}/{DONGLE_ID}",
-        json={"result": [{"current": True, "progress": 0.25, "retry_count": 0,
+        json={"result": [{"id": "transfer-1", "current": True, "progress": 0.25, "retry_count": 0,
                           "url": "https://example.invalid/signed", "headers": {"secret": "x"}}]},
     )
     assert await client.get_requested_uploads(DONGLE_ID) == [
-        {"current": True, "progress": 0.25, "retry_count": 0}
+        {"id": "transfer-1", "current": True, "progress": 0.25, "retry_count": 0}
     ]
 
 

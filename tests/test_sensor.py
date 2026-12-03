@@ -162,3 +162,21 @@ async def test_requested_upload_sensors(
         assert actual_progress == progress
     else:
         assert float(actual_progress) == float(progress)
+
+
+async def test_requested_upload_batch_progress_sensor(
+    hass: HomeAssistant, aioclient_mock, monkeypatch
+) -> None:
+    """A partly uploaded file in a two-file batch represents 25% clearance."""
+    from custom_components.comma_ai.api import CommaAPIClient
+
+    async def get_uploads(self, dongle_id):
+        return [
+            {"id": "a", "current": True, "progress": 0.5, "retry_count": 0},
+            {"id": "b", "current": False, "progress": 0, "retry_count": 0},
+        ]
+
+    monkeypatch.setattr(CommaAPIClient, "get_requested_uploads", get_uploads)
+    await _setup(hass, aioclient_mock)
+    state = _state(hass, "sensor", "requested_upload_batch_progress")
+    assert float(state.state) == 25.0
