@@ -396,16 +396,18 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
             return NO_ATHENA_DATA
 
         _LOGGER.debug("Athena pandaStates for %s: %s", dongle_id, panda_states)
+        network_type = _network_enum((device_state or {}).get("networkType"), NETWORK_TYPES)
+        network_updated_at = datetime.now(timezone.utc).isoformat() if network_type is not None else None
         return AthenaData(
             car_battery_voltage=panda_states[0]["voltage"] / 1000 if panda_states else None,
             car_running=device_state.get("started") if device_state else None,
             panda_state=panda_states[0] if panda_states else None,
             driving_model=await self._get_driving_model(dongle_id, bool(device_state or panda_states)),
-            network_type=_network_enum((device_state or {}).get("networkType"), NETWORK_TYPES),
+            network_type=network_type,
             network_strength=_network_enum((device_state or {}).get("networkStrength"), NETWORK_STRENGTHS),
             network_metered=(device_state or {}).get("networkMetered")
             if isinstance((device_state or {}).get("networkMetered"), bool) else None,
-            network_updated_at=datetime.now(timezone.utc).isoformat() if device_state else None,
+            network_updated_at=network_updated_at,
         )
 
     async def _get_requested_uploads(self, dongle_id: str) -> list[dict[str, Any]] | None:
