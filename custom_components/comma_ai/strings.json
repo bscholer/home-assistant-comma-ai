@@ -119,6 +119,28 @@
       },
       "requested_upload_batch_progress": {
         "name": "Requested upload batch progress estimate"
+      },
+      "network_type": {
+        "name": "Network type",
+        "state": {
+          "none": "No connection",
+          "wifi": "Wi-Fi",
+          "cell2g": "Cellular (2G)",
+          "cell3g": "Cellular (3G)",
+          "cell4g": "Cellular (4G)",
+          "cell5g": "Cellular (5G)",
+          "ethernet": "Ethernet"
+        }
+      },
+      "network_strength": {
+        "name": "Network strength",
+        "state": {
+          "unknown": "Unknown",
+          "poor": "Poor",
+          "moderate": "Moderate",
+          "good": "Good",
+          "great": "Great"
+        }
       }
     },
     "device_tracker": {
