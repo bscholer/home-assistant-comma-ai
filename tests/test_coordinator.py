@@ -7,6 +7,12 @@ from unittest.mock import patch
 from custom_components.comma_ai.const import DOMAIN
 from custom_components.comma_ai.coordinator import (
     CommaDataUpdateCoordinator,
+    UploadBatch,
+    UploadPoll,
+    _is_stock_openpilot,
+    _network_enum,
+    NETWORK_TYPES,
+    NETWORK_STRENGTHS,
     _get_active_model_display_name,
 )
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
@@ -171,7 +177,7 @@ async def test_athena_fetched_right_after_boot(
 async def test_athena_throttled_between_polls(
     hass: HomeAssistant, aioclient_mock
 ) -> None:
-    """Athena is not called again within the athena interval."""
+    """An immediate refresh does not bypass the per-device upload throttle."""
     register_api(aioclient_mock)
     entry = make_entry()
     await _setup(hass, entry)
@@ -197,3 +203,68 @@ async def test_athena_offline_device_does_not_fail_update(
     device = entry.runtime_data.coordinator.data["devices"][DONGLE_ID]
     assert device["car_running"] is None
     assert device["car_battery_voltage"] is None
+
+
+def test_upload_batch_tracks_clearance_and_new_arrivals() -> None:
+    """Queue estimate counts observed files, including partial active progress."""
+    batch = UploadBatch()
+    first = {"id": "a", "current": True, "progress": 0.5}
+    second = {"id": "b", "current": False, "progress": 0}
+    third = {"id": "c", "current": False, "progress": 0}
+    assert batch.update([first, second]) == 25.0
+    assert batch.update([second]) == 50.0
+    assert batch.update([second, third]) == 33.3
+    assert batch.update(None) is None
+    assert batch.update([third]) == 66.7
+    assert batch.update([]) == 100.0
+    assert batch.update([third]) == 0.0
+
+
+def test_upload_batch_missing_identifier_returns_unknown() -> None:
+    """Do not claim overall progress if the files cannot be tracked."""
+    batch = UploadBatch()
+    assert batch.update([{"current": True, "progress": 0.5}]) is None
+
+
+def test_adaptive_upload_poll() -> None:
+    """Idle polling, transfer polling, failure backoff and stale expiry."""
+    poll = UploadPoll()
+    poll.record([], 10)
+    assert poll.next_due == 310
+    poll.record([{"id": "a", "current": True, "progress": 0.5}], 310)
+    assert poll.next_due == 370
+    assert poll.values(310) == ("uploading", 1, 50.0, 50.0)
+    assert poll.last_success
+    poll.record(None, 370)
+    assert poll.next_due == 430
+    assert poll.values(370) == ("uploading", 1, 50.0, 50.0)
+    poll.record(None, 430)
+    assert poll.next_due == 550
+    assert poll.values(430) == (None, None, None, None)
+    poll.record(None, 550)
+    assert poll.next_due == 790
+    poll.record(None, 790)
+    assert poll.next_due == 1090
+    poll.record([], 1090)
+    assert poll.failures == 0
+    assert poll.values(1090) == ("idle", 0, None, 100.0)
+
+
+def test_stock_openpilot_remote() -> None:
+    """Only the official repository identifies stock openpilot."""
+    assert _is_stock_openpilot("github.com/commaai/openpilot")
+    assert _is_stock_openpilot("https://github.com/commaai/openpilot.git")
+    assert _is_stock_openpilot("git@github.com:commaai/openpilot.git")
+    assert not _is_stock_openpilot("github.com/sunnypilot/sunnypilot")
+    assert not _is_stock_openpilot("github.com/example/commaai/openpilot")
+    assert not _is_stock_openpilot(None)
+
+
+def test_network_enum_mapping() -> None:
+    """Handle both named and numeric cereal enums without guessing."""
+    assert [_network_enum(i, NETWORK_TYPES) for i in range(7)] == list(NETWORK_TYPES)
+    assert _network_enum("cell4G", NETWORK_TYPES) == "cell4g"
+    assert _network_enum("wifi", NETWORK_TYPES) == "wifi"
+    assert _network_enum(4, NETWORK_STRENGTHS) == "great"
+    for value in (None, True, -1, 7, "invalid"):
+        assert _network_enum(value, NETWORK_TYPES) is None

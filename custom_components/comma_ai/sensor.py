@@ -12,12 +12,17 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfElectricPotential, UnitOfLength, UnitOfTime
+from homeassistant.const import PERCENTAGE, UnitOfElectricPotential, UnitOfLength, UnitOfTime
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .coordinator import CommaDataUpdateCoordinator, CommaDevice
+from .coordinator import (
+    NETWORK_STRENGTHS,
+    NETWORK_TYPES,
+    CommaDataUpdateCoordinator,
+    CommaDevice,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -158,6 +163,61 @@ SENSOR_DESCRIPTIONS: tuple[CommaSensorEntityDescription, ...] = (
         translation_key="driving_model",
         icon="mdi:brain",
         value_fn=lambda device: device["driving_model"],
+    ),
+    CommaSensorEntityDescription(
+        key="network_type",
+        translation_key="network_type",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(NETWORK_TYPES),
+        icon="mdi:access-point-network",
+        value_fn=lambda device: device["network_type"],
+        extra_values_fn=lambda device: {
+            "metered": device["network_metered"],
+            "last_successful_update": device["network_updated_at"],
+        },
+    ),
+    CommaSensorEntityDescription(
+        key="network_strength",
+        translation_key="network_strength",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(NETWORK_STRENGTHS),
+        icon="mdi:signal",
+        value_fn=lambda device: device["network_strength"],
+    ),
+    CommaSensorEntityDescription(
+        key="requested_upload_status",
+        translation_key="requested_upload_status",
+        device_class=SensorDeviceClass.ENUM,
+        options=["idle", "queued", "uploading", "retrying"],
+        icon="mdi:cloud-upload-outline",
+        value_fn=lambda device: device["requested_upload_status"],
+        extra_values_fn=lambda device: {
+            "last_successful_update": device["requested_upload_last_success"],
+            "stale": device["requested_upload_stale"],
+        },
+    ),
+    CommaSensorEntityDescription(
+        key="requested_upload_count",
+        translation_key="requested_upload_count",
+        icon="mdi:tray-arrow-up",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda device: device["requested_upload_count"],
+    ),
+    CommaSensorEntityDescription(
+        key="requested_upload_progress",
+        translation_key="requested_upload_progress",
+        icon="mdi:progress-upload",
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=1,
+        value_fn=lambda device: device["requested_upload_progress"],
+    ),
+    CommaSensorEntityDescription(
+        key="requested_upload_batch_progress",
+        translation_key="requested_upload_batch_progress",
+        icon="mdi:chart-donut",
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=1,
+        value_fn=lambda device: device["requested_upload_batch_progress"],
     ),
     # All-time stats
     CommaSensorEntityDescription(

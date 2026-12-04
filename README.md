@@ -76,7 +76,21 @@ For each comma.ai device, the following entities will be created:
 #### Device Status
 - `sensor.<device_name>_last_ping` - Last time the device communicated with comma servers (timestamp)
 - `sensor.<device_name>_last_location_time` - Last location update timestamp
-- `sensor.<device_name>_driving_model` - The active driving model, when the device runs sunnypilot or a fork that publishes it (stock openpilot reports no model)
+- `sensor.<device_name>_driving_model` - The active driving model, when the device runs sunnypilot or a fork that publishes it (stock openpilot reports Not applicable when identified via live Athena version information; unknown if the software cannot be identified)
+
+#### Network Connectivity
+- `sensor.<device_name>_network_type` - Wi-Fi, cellular (2G/3G/4G/5G), Ethernet, or reported no connection. Attributes include metered status and the time of the last live reading.
+- `sensor.<device_name>_network_strength` - Device-reported signal quality (unknown, poor, moderate, good, or great).
+
+Network readings use the existing five-minute Athena device-state poll, with no additional network requests. An unreachable device or unsupported field is shown as unknown, not as a confirmed disconnection. Signal quality is qualitative, not RSSI in dBm.
+
+#### Requested Uploads
+- `sensor.<device_name>_requested_upload_status` - Idle, queued, uploading, or retrying
+- `sensor.<device_name>_requested_upload_count` - Number of requested transfers still in the queue, including active transfers
+- `sensor.<device_name>_requested_upload_progress` (Active requested upload progress) - Average progress of active requested transfers, in percent; unknown when none are active
+- Requested upload batch progress estimate - File-weighted queue clearance since the first observed nonempty queue (100% when empty). Each file has equal weight; new arrivals expand the batch, retries may lower progress, and removed/cancelled files count as cleared. The estimate restarts on a Home Assistant reload/restart. It is not a confirmed upload-success or byte-weighted measurement.
+
+These read the device's Athena `listUploadQueue` RPC every 60 seconds when transfers are pending and every five minutes when idle. Failed requests back off to five minutes; the last successful values are retained for up to two minutes during brief failures, then shown as unknown. The status sensor exposes `last_successful_update` and `stale` attributes. Other Athena sensors retain their five-minute polling interval. These sensors exclude automatic background driving-data uploads (loggerd), and do not estimate bytes remaining or ETA.
 
 #### All-Time Statistics
 - `sensor.<device_name>_total_distance` - Total distance driven with openpilot (shown in km or miles, following your Home Assistant unit system)
