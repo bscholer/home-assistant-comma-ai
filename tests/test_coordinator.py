@@ -10,6 +10,9 @@ from custom_components.comma_ai.coordinator import (
     UploadBatch,
     UploadPoll,
     _is_stock_openpilot,
+    _network_enum,
+    NETWORK_TYPES,
+    NETWORK_STRENGTHS,
     _get_active_model_display_name,
 )
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
@@ -255,3 +258,13 @@ def test_stock_openpilot_remote() -> None:
     assert not _is_stock_openpilot("github.com/sunnypilot/sunnypilot")
     assert not _is_stock_openpilot("github.com/example/commaai/openpilot")
     assert not _is_stock_openpilot(None)
+
+
+def test_network_enum_mapping() -> None:
+    """Handle both named and numeric cereal enums without guessing."""
+    assert [_network_enum(i, NETWORK_TYPES) for i in range(7)] == list(NETWORK_TYPES)
+    assert _network_enum("cell4G", NETWORK_TYPES) == "cell4g"
+    assert _network_enum("wifi", NETWORK_TYPES) == "wifi"
+    assert _network_enum(4, NETWORK_STRENGTHS) == "great"
+    for value in (None, True, -1, 7, "invalid"):
+        assert _network_enum(value, NETWORK_TYPES) is None
