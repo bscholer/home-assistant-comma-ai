@@ -193,3 +193,38 @@ async def test_driving_model_unknown_for_unidentified_software(
         athena={"result": {"deviceState": {"started": False}, "remote": "github.com/example/fork"}},
     )
     assert _state(hass, "sensor", "driving_model").state == "unknown"
+
+
+@pytest.mark.parametrize(("network_type", "expected"), [("wifi", "wifi"), (4, "cell4g"), ("none", "none")])
+async def test_network_sensors(hass: HomeAssistant, aioclient_mock, network_type, expected) -> None:
+    """Expose live network type, signal quality and metering without extra requests."""
+    await _setup(
+        hass,
+        aioclient_mock,
+        athena={"result": {"deviceState": {
+            "started": False, "networkType": network_type,
+            "networkStrength": "great", "networkMetered": False,
+        }}},
+    )
+    network = _state(hass, "sensor", "network_type")
+    assert network.state == expected
+    assert network.attributes["metered"] is False
+    assert network.attributes["last_successful_update"]
+    assert _state(hass, "sensor", "network_strength").state == "great"
+
+
+async def test_network_sensors_missing_fields(hass: HomeAssistant, aioclient_mock) -> None:
+    """Do not report a disconnected network when telemetry is absent."""
+    await _setup(hass, aioclient_mock, athena={"result": {"deviceState": {"started": False}}})
+    network = _state(hass, "sensor", "network_type")
+    assert network.state == "unknown"
+    assert network.attributes["metered"] is None
+    assert network.attributes["last_successful_update"] is None
+    assert _state(hass, "sensor", "network_strength").state == "unknown"
+
+
+async def test_network_sensors_unreachable(hass: HomeAssistant, aioclient_mock) -> None:
+    """An unreachable device produces unknown network telemetry."""
+    await _setup(hass, aioclient_mock, athena_status=500)
+    assert _state(hass, "sensor", "network_type").state == "unknown"
+    assert _state(hass, "sensor", "network_strength").state == "unknown"
