@@ -78,6 +78,12 @@ For each comma.ai device, the following entities will be created:
 - `sensor.<device_name>_last_location_time` - Last location update timestamp
 - `sensor.<device_name>_driving_model` - The active driving model, when the device runs sunnypilot or a fork that publishes it (stock openpilot reports Not applicable when identified via live Athena version information; unknown if the software cannot be identified)
 
+#### Network Connectivity
+- `sensor.<device_name>_network_type` - Wi-Fi, cellular (2G/3G/4G/5G), Ethernet, or reported no connection. Attributes include metered status and the time of the last live reading.
+- `sensor.<device_name>_network_strength` - Device-reported signal quality (unknown, poor, moderate, good, or great).
+
+Network readings use the existing five-minute Athena device-state poll, with no additional network requests. An unreachable device or unsupported field is shown as unknown, not as a confirmed disconnection. Signal quality is qualitative, not RSSI in dBm.
+
 #### Requested Uploads
 - `sensor.<device_name>_requested_upload_status` - Idle, queued, uploading, or retrying
 - `sensor.<device_name>_requested_upload_count` - Number of requested transfers still in the queue, including active transfers

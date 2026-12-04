@@ -48,6 +48,10 @@ class CommaDevice(TypedDict):
     car_running: bool | None
     panda_state: dict[str, Any] | None
     driving_model: str | None
+    network_type: str | None
+    network_strength: str | None
+    network_metered: bool | None
+    network_updated_at: str | None
     requested_upload_status: str | None
     requested_upload_count: int | None
     requested_upload_progress: float | None
@@ -63,11 +67,27 @@ class AthenaData(TypedDict):
     car_running: bool | None
     panda_state: dict[str, Any] | None
     driving_model: str | None
+    network_type: str | None
+    network_strength: str | None
+    network_metered: bool | None
+    network_updated_at: str | None
 
 
 NO_ATHENA_DATA = AthenaData(
     car_battery_voltage=None, car_running=None, panda_state=None, driving_model=None,
+    network_type=None, network_strength=None, network_metered=None, network_updated_at=None,
 )
+
+
+NETWORK_TYPES = ("none", "wifi", "cell2g", "cell3g", "cell4g", "cell5g", "ethernet")
+NETWORK_STRENGTHS = ("unknown", "poor", "moderate", "good", "great")
+
+
+def _network_enum(value: Any, options: tuple[str, ...]) -> str | None:
+    """Accept both cereal enum names and integer representations."""
+    if type(value) is int and 0 <= value < len(options):
+        return options[value]
+    return value.lower() if isinstance(value, str) and value.lower() in options else None
 
 
 def _get_active_model_display_name(model_manager: dict[str, Any] | None) -> str | None:
@@ -305,6 +325,10 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
                     car_running=athena["car_running"],
                     panda_state=athena["panda_state"],
                     driving_model=athena["driving_model"],
+                    network_type=athena["network_type"],
+                    network_strength=athena["network_strength"],
+                    network_metered=athena["network_metered"],
+                    network_updated_at=athena["network_updated_at"],
                     requested_upload_status=status,
                     requested_upload_count=count,
                     requested_upload_progress=progress,
@@ -377,6 +401,11 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
             car_running=device_state.get("started") if device_state else None,
             panda_state=panda_states[0] if panda_states else None,
             driving_model=await self._get_driving_model(dongle_id, bool(device_state or panda_states)),
+            network_type=_network_enum((device_state or {}).get("networkType"), NETWORK_TYPES),
+            network_strength=_network_enum((device_state or {}).get("networkStrength"), NETWORK_STRENGTHS),
+            network_metered=(device_state or {}).get("networkMetered")
+            if isinstance((device_state or {}).get("networkMetered"), bool) else None,
+            network_updated_at=datetime.now(timezone.utc).isoformat() if device_state else None,
         )
 
     async def _get_requested_uploads(self, dongle_id: str) -> list[dict[str, Any]] | None:

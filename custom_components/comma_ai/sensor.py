@@ -17,7 +17,12 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .coordinator import CommaDataUpdateCoordinator, CommaDevice
+from .coordinator import (
+    NETWORK_STRENGTHS,
+    NETWORK_TYPES,
+    CommaDataUpdateCoordinator,
+    CommaDevice,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -158,6 +163,26 @@ SENSOR_DESCRIPTIONS: tuple[CommaSensorEntityDescription, ...] = (
         translation_key="driving_model",
         icon="mdi:brain",
         value_fn=lambda device: device["driving_model"],
+    ),
+    CommaSensorEntityDescription(
+        key="network_type",
+        translation_key="network_type",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(NETWORK_TYPES),
+        icon="mdi:access-point-network",
+        value_fn=lambda device: device["network_type"],
+        extra_values_fn=lambda device: {
+            "metered": device["network_metered"],
+            "last_successful_update": device["network_updated_at"],
+        },
+    ),
+    CommaSensorEntityDescription(
+        key="network_strength",
+        translation_key="network_strength",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(NETWORK_STRENGTHS),
+        icon="mdi:signal",
+        value_fn=lambda device: device["network_strength"],
     ),
     CommaSensorEntityDescription(
         key="requested_upload_status",
