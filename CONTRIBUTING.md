@@ -4,12 +4,12 @@ Thanks for helping. Bug fixes, new sensors and device support are all welcome.
 
 ## Before you start
 
-- Open an issue first for anything bigger than a small fix, so we can agree on the approach.
 - Say why you want the change. A real use case ("I want an alert when my device is on cellular") helps more than a feature list.
 
 ## Pull requests
 
 - **Keep them small.** One feature or fix per PR. If the description needs "and", split it.
+- Two or three separate PRs for separate features are fine, and better than one large PR. Do not split a single change into many tiny PRs.
 - **No drive-by changes.** Do not reformat, rename or refactor code you are not changing.
 - **Do not add what nobody asked for.** No extra attributes, polling logic or settings "just in case".
 - **Run the tests and lint before you push** (see below). Say so in the PR.
@@ -25,7 +25,7 @@ Thanks for helping. Bug fixes, new sensors and device support are all welcome.
 - Use `None` when a value is unknown. Home Assistant shows it as unknown.
 - Add new entity names to `custom_components/comma_ai/strings.json` and copy the same change to `translations/en.json`. The two files must stay identical.
 - Comments explain why, not what, and stay short.
-- Tests should cover real logic: parsing, branching, edge cases. Do not write tests that only repeat the code.
+- Write few tests. Each one should check useful behavior end to end, such as a sensor showing the right state for a realistic device response. Do not test things that obviously work, and do not write tests that only repeat the code.
 
 ## Development
 
