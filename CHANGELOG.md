@@ -7,16 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-- Driving model reports Not applicable for live-confirmed stock openpilot instead of unknown.
-- Adapt upload polling to activity and failures; retain recent readings briefly and mark stale data explicitly.
+### Added
+- Requested upload status, queue count, and active progress sensors.
+- Network type and signal strength sensors.
 
 ### Changed
-- Poll requested upload telemetry every 60 seconds independently of other Athena sensors; clarify active-file progress and add a file-weighted observed batch clearance estimate.
-
-### Added
-- Live network type and qualitative signal strength sensors, including metered status and reading timestamp, using the existing Athena device-state poll.
-- Requested upload status, pending file count and active file progress sensors via Athena. Background driving-data uploads are not included.
+- Show Not applicable for the driving model on confirmed stock openpilot.
 
 ### Planned
 - Historical route visualization

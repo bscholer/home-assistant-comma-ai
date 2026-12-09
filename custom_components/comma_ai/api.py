@@ -121,7 +121,7 @@ class CommaAPIClient:
         ):
             return None
         return [
-            {key: item.get(key) for key in ("id", "current", "progress", "retry_count")}
+            {key: item.get(key) for key in ("current", "progress", "retry_count")}
             for item in result
         ]
 
@@ -150,7 +150,7 @@ class CommaAPIClient:
         )
 
         if response.status == 401:
-            raise CommaAPIError("Invalid JWT token")
+            raise CommaAuthError("Invalid JWT token")
         if response.status >= 400:
             # athena answers 404 "Device not registered" when the device is offline
             body = (await response.text())[:200]

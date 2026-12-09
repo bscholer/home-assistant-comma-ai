@@ -13,7 +13,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import PERCENTAGE, UnitOfElectricPotential, UnitOfLength, UnitOfTime
-from homeassistant.helpers.entity import DeviceInfo
+from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
@@ -167,20 +167,21 @@ SENSOR_DESCRIPTIONS: tuple[CommaSensorEntityDescription, ...] = (
     CommaSensorEntityDescription(
         key="network_type",
         translation_key="network_type",
+        entity_category=EntityCategory.DIAGNOSTIC,
         device_class=SensorDeviceClass.ENUM,
         options=list(NETWORK_TYPES),
         icon="mdi:access-point-network",
         value_fn=lambda device: device["network_type"],
         extra_values_fn=lambda device: {
             "metered": device["network_metered"],
-            "last_successful_update": device["network_updated_at"],
         },
     ),
     CommaSensorEntityDescription(
         key="network_strength",
         translation_key="network_strength",
+        entity_category=EntityCategory.DIAGNOSTIC,
         device_class=SensorDeviceClass.ENUM,
-        options=list(NETWORK_STRENGTHS),
+        options=[strength for strength in NETWORK_STRENGTHS if strength is not None],
         icon="mdi:signal",
         value_fn=lambda device: device["network_strength"],
     ),
@@ -191,10 +192,6 @@ SENSOR_DESCRIPTIONS: tuple[CommaSensorEntityDescription, ...] = (
         options=["idle", "queued", "uploading", "retrying"],
         icon="mdi:cloud-upload-outline",
         value_fn=lambda device: device["requested_upload_status"],
-        extra_values_fn=lambda device: {
-            "last_successful_update": device["requested_upload_last_success"],
-            "stale": device["requested_upload_stale"],
-        },
     ),
     CommaSensorEntityDescription(
         key="requested_upload_count",
@@ -210,14 +207,6 @@ SENSOR_DESCRIPTIONS: tuple[CommaSensorEntityDescription, ...] = (
         native_unit_of_measurement=PERCENTAGE,
         suggested_display_precision=1,
         value_fn=lambda device: device["requested_upload_progress"],
-    ),
-    CommaSensorEntityDescription(
-        key="requested_upload_batch_progress",
-        translation_key="requested_upload_batch_progress",
-        icon="mdi:chart-donut",
-        native_unit_of_measurement=PERCENTAGE,
-        suggested_display_precision=1,
-        value_fn=lambda device: device["requested_upload_batch_progress"],
     ),
     # All-time stats
     CommaSensorEntityDescription(

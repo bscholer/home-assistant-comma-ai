@@ -89,7 +89,7 @@ async def test_requested_uploads_strips_sensitive_metadata(client, aioclient_moc
                           "url": "https://example.invalid/signed", "headers": {"secret": "x"}}]},
     )
     assert await client.get_requested_uploads(DONGLE_ID) == [
-        {"id": "transfer-1", "current": True, "progress": 0.25, "retry_count": 0}
+        {"current": True, "progress": 0.25, "retry_count": 0}
     ]
 
 
@@ -110,3 +110,11 @@ async def test_requested_uploads_empty_queue(client, aioclient_mock) -> None:
     """A successful empty queue is distinguishable from an unavailable device."""
     aioclient_mock.post(f"{ATHENA}/{DONGLE_ID}", json={"result": []})
     assert await client.get_requested_uploads(DONGLE_ID) == []
+
+
+async def test_requested_uploads_401_raises_auth_error(client, aioclient_mock) -> None:
+    """Authentication failures follow the integration reauth path."""
+    aioclient_mock.post(f"{ATHENA}/{DONGLE_ID}", status=401)
+
+    with pytest.raises(CommaAuthError):
+        await client.get_requested_uploads(DONGLE_ID)

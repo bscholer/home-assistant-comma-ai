@@ -117,9 +117,6 @@
       "requested_upload_progress": {
         "name": "Active requested upload progress"
       },
-      "requested_upload_batch_progress": {
-        "name": "Requested upload batch progress estimate"
-      },
       "network_type": {
         "name": "Network type",
         "state": {
@@ -135,7 +132,6 @@
       "network_strength": {
         "name": "Network strength",
         "state": {
-          "unknown": "Unknown",
           "poor": "Poor",
           "moderate": "Moderate",
           "good": "Good",

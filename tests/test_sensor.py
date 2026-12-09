@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import pytest
+from custom_components.comma_ai.api import CommaAPIClient
 from custom_components.comma_ai.const import DOMAIN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -92,12 +95,21 @@ async def test_driving_model_not_applicable_on_stock_openpilot(
     hass: HomeAssistant, aioclient_mock
 ) -> None:
     """Live version metadata confirms stock openpilot without modelManagerSP."""
-    await _setup(
-        hass,
-        aioclient_mock,
-        athena={"result": {"deviceState": {"started": False}, "pandaStates": [],
-                           "remote": "github.com/commaai/openpilot"}},
-    )
+    with patch.object(CommaAPIClient, "athena_rpc", autospec=True) as rpc:
+        async def respond(client, dongle_id, method, **kwargs):
+            if method == "getVersion":
+                return {"result": {"remote": "github.com/commaai/openpilot"}}
+            assert method == "listUploadQueue"
+            return {"result": []}
+
+        rpc.side_effect = respond
+        await _setup(
+            hass,
+            aioclient_mock,
+            athena={"result": {"deviceState": {"started": False}}},
+        )
+        assert any(call.args[2] == "getVersion" for call in rpc.await_args_list)
+
 
     assert _state(hass, "sensor", "driving_model").state == "Not applicable"
 
@@ -150,8 +162,6 @@ async def test_requested_upload_sensors(
     hass: HomeAssistant, aioclient_mock, monkeypatch, uploads, status, count, progress
 ) -> None:
     """Expose requested transfers, without treating an unavailable RPC as idle."""
-    from custom_components.comma_ai.api import CommaAPIClient
-
     async def get_uploads(self, dongle_id):
         return uploads
 
@@ -166,32 +176,25 @@ async def test_requested_upload_sensors(
         assert float(actual_progress) == float(progress)
 
 
-async def test_requested_upload_batch_progress_sensor(
-    hass: HomeAssistant, aioclient_mock, monkeypatch
-) -> None:
-    """A partly uploaded file in a two-file batch represents 25% clearance."""
-    from custom_components.comma_ai.api import CommaAPIClient
-
-    async def get_uploads(self, dongle_id):
-        return [
-            {"id": "a", "current": True, "progress": 0.5, "retry_count": 0},
-            {"id": "b", "current": False, "progress": 0, "retry_count": 0},
-        ]
-
-    monkeypatch.setattr(CommaAPIClient, "get_requested_uploads", get_uploads)
-    await _setup(hass, aioclient_mock)
-    state = _state(hass, "sensor", "requested_upload_batch_progress")
-    assert float(state.state) == 25.0
-
-
 async def test_driving_model_unknown_for_unidentified_software(
     hass: HomeAssistant, aioclient_mock
 ) -> None:
     """A missing model on a live unidentified or nonstock build remains unknown."""
-    await _setup(
-        hass, aioclient_mock,
-        athena={"result": {"deviceState": {"started": False}, "remote": "github.com/example/fork"}},
-    )
+    with patch.object(CommaAPIClient, "athena_rpc", autospec=True) as rpc:
+        async def respond(client, dongle_id, method, **kwargs):
+            if method == "getVersion":
+                return {"result": {"remote": "github.com/example/fork"}}
+            assert method == "listUploadQueue"
+            return {"result": []}
+
+        rpc.side_effect = respond
+        await _setup(
+            hass,
+            aioclient_mock,
+            athena={"result": {"deviceState": {"started": False}}},
+        )
+        assert any(call.args[2] == "getVersion" for call in rpc.await_args_list)
+
     assert _state(hass, "sensor", "driving_model").state == "unknown"
 
 
@@ -209,7 +212,6 @@ async def test_network_sensors(hass: HomeAssistant, aioclient_mock, network_type
     network = _state(hass, "sensor", "network_type")
     assert network.state == expected
     assert network.attributes["metered"] is False
-    assert network.attributes["last_successful_update"]
     assert _state(hass, "sensor", "network_strength").state == "great"
 
 
@@ -219,7 +221,6 @@ async def test_network_sensors_missing_fields(hass: HomeAssistant, aioclient_moc
     network = _state(hass, "sensor", "network_type")
     assert network.state == "unknown"
     assert network.attributes["metered"] is None
-    assert network.attributes["last_successful_update"] is None
     assert _state(hass, "sensor", "network_strength").state == "unknown"
 
 
