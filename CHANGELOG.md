@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Requested upload status, queue count, and active progress sensors.
+- Network type and signal strength sensors.
+
+### Changed
+- Show Not applicable for the driving model on confirmed stock openpilot.
+
 ### Planned
 - Historical route visualization
 - Navigation destination setting

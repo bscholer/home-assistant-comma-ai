@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import pytest
+from custom_components.comma_ai.api import CommaAPIClient
 from custom_components.comma_ai.const import DOMAIN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -88,17 +91,27 @@ async def test_driving_model(hass: HomeAssistant, aioclient_mock) -> None:
     )
 
 
-async def test_driving_model_unknown_without_model_manager(
+async def test_driving_model_not_applicable_on_stock_openpilot(
     hass: HomeAssistant, aioclient_mock
 ) -> None:
-    """Stock openpilot does not publish modelManagerSP, so the sensor is unknown."""
-    await _setup(
-        hass,
-        aioclient_mock,
-        athena={"result": {"deviceState": {"started": False}, "pandaStates": []}},
-    )
+    """Live version metadata confirms stock openpilot without modelManagerSP."""
+    with patch.object(CommaAPIClient, "athena_rpc", autospec=True) as rpc:
+        async def respond(client, dongle_id, method, **kwargs):
+            if method == "getVersion":
+                return {"result": {"remote": "github.com/commaai/openpilot"}}
+            assert method == "listUploadQueue"
+            return {"result": []}
 
-    assert _state(hass, "sensor", "driving_model").state == "unknown"
+        rpc.side_effect = respond
+        await _setup(
+            hass,
+            aioclient_mock,
+            athena={"result": {"deviceState": {"started": False}}},
+        )
+        assert any(call.args[2] == "getVersion" for call in rpc.await_args_list)
+
+
+    assert _state(hass, "sensor", "driving_model").state == "Not applicable"
 
 
 async def test_car_stopped(hass: HomeAssistant, aioclient_mock) -> None:
@@ -121,6 +134,7 @@ async def test_unreachable_device_is_unknown_not_off(
 
     assert _state(hass, "binary_sensor", "car_running").state == "unknown"
     assert _state(hass, "sensor", "car_battery_voltage").state == "unknown"
+    assert _state(hass, "sensor", "driving_model").state == "unknown"
 
 
 async def test_device_tracker_location(hass: HomeAssistant, aioclient_mock) -> None:
@@ -131,3 +145,87 @@ async def test_device_tracker_location(hass: HomeAssistant, aioclient_mock) -> N
     assert tracker.attributes["latitude"] == 40.0
     assert tracker.attributes["longitude"] == -86.0
     assert "battery_level" not in tracker.attributes
+
+
+@pytest.mark.parametrize(
+    ("uploads", "status", "count", "progress"),
+    [
+        ([], "idle", "0", "unknown"),
+        ([{"current": False, "progress": 0, "retry_count": 0}], "queued", "1", "unknown"),
+        ([{"current": False, "progress": 0, "retry_count": 2}], "retrying", "1", "unknown"),
+        ([{"current": True, "progress": 0.25, "retry_count": 0},
+          {"current": False, "progress": 0, "retry_count": 0}], "uploading", "2", "25.0"),
+        (None, "unknown", "unknown", "unknown"),
+    ],
+)
+async def test_requested_upload_sensors(
+    hass: HomeAssistant, aioclient_mock, monkeypatch, uploads, status, count, progress
+) -> None:
+    """Expose requested transfers, without treating an unavailable RPC as idle."""
+    async def get_uploads(self, dongle_id):
+        return uploads
+
+    monkeypatch.setattr(CommaAPIClient, "get_requested_uploads", get_uploads)
+    await _setup(hass, aioclient_mock)
+    assert _state(hass, "sensor", "requested_upload_status").state == status
+    assert _state(hass, "sensor", "requested_upload_count").state == count
+    actual_progress = _state(hass, "sensor", "requested_upload_progress").state
+    if progress == "unknown":
+        assert actual_progress == progress
+    else:
+        assert float(actual_progress) == float(progress)
+
+
+async def test_driving_model_unknown_for_unidentified_software(
+    hass: HomeAssistant, aioclient_mock
+) -> None:
+    """A missing model on a live unidentified or nonstock build remains unknown."""
+    with patch.object(CommaAPIClient, "athena_rpc", autospec=True) as rpc:
+        async def respond(client, dongle_id, method, **kwargs):
+            if method == "getVersion":
+                return {"result": {"remote": "github.com/example/fork"}}
+            assert method == "listUploadQueue"
+            return {"result": []}
+
+        rpc.side_effect = respond
+        await _setup(
+            hass,
+            aioclient_mock,
+            athena={"result": {"deviceState": {"started": False}}},
+        )
+        assert any(call.args[2] == "getVersion" for call in rpc.await_args_list)
+
+    assert _state(hass, "sensor", "driving_model").state == "unknown"
+
+
+@pytest.mark.parametrize(("network_type", "expected"), [("wifi", "wifi"), (4, "cell4g"), ("none", "none")])
+async def test_network_sensors(hass: HomeAssistant, aioclient_mock, network_type, expected) -> None:
+    """Expose live network type, signal quality and metering without extra requests."""
+    await _setup(
+        hass,
+        aioclient_mock,
+        athena={"result": {"deviceState": {
+            "started": False, "networkType": network_type,
+            "networkStrength": "great", "networkMetered": False,
+        }}},
+    )
+    network = _state(hass, "sensor", "network_type")
+    assert network.state == expected
+    assert network.attributes["metered"] is False
+    assert _state(hass, "sensor", "network_strength").state == "great"
+
+
+async def test_network_sensors_missing_fields(hass: HomeAssistant, aioclient_mock) -> None:
+    """Do not report a disconnected network when telemetry is absent."""
+    await _setup(hass, aioclient_mock, athena={"result": {"deviceState": {"started": False}}})
+    network = _state(hass, "sensor", "network_type")
+    assert network.state == "unknown"
+    assert network.attributes["metered"] is None
+    assert _state(hass, "sensor", "network_strength").state == "unknown"
+
+
+async def test_network_sensors_unreachable(hass: HomeAssistant, aioclient_mock) -> None:
+    """An unreachable device produces unknown network telemetry."""
+    await _setup(hass, aioclient_mock, athena_status=500)
+    assert _state(hass, "sensor", "network_type").state == "unknown"
+    assert _state(hass, "sensor", "network_strength").state == "unknown"

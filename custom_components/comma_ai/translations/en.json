@@ -101,6 +101,42 @@
       },
       "week_routes": {
         "name": "Routes this week"
+      },
+      "requested_upload_status": {
+        "name": "Requested upload status",
+        "state": {
+          "idle": "Idle",
+          "queued": "Queued",
+          "uploading": "Uploading",
+          "retrying": "Retrying"
+        }
+      },
+      "requested_upload_count": {
+        "name": "Requested upload count"
+      },
+      "requested_upload_progress": {
+        "name": "Active requested upload progress"
+      },
+      "network_type": {
+        "name": "Network type",
+        "state": {
+          "none": "No connection",
+          "wifi": "Wi-Fi",
+          "cell2g": "Cellular (2G)",
+          "cell3g": "Cellular (3G)",
+          "cell4g": "Cellular (4G)",
+          "cell5g": "Cellular (5G)",
+          "ethernet": "Ethernet"
+        }
+      },
+      "network_strength": {
+        "name": "Network strength",
+        "state": {
+          "poor": "Poor",
+          "moderate": "Moderate",
+          "good": "Good",
+          "great": "Great"
+        }
       }
     },
     "device_tracker": {

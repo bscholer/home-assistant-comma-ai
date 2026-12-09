@@ -7,6 +7,10 @@ from unittest.mock import patch
 from custom_components.comma_ai.const import DOMAIN
 from custom_components.comma_ai.coordinator import (
     CommaDataUpdateCoordinator,
+    _is_stock_openpilot,
+    _network_enum,
+    NETWORK_TYPES,
+    NETWORK_STRENGTHS,
     _get_active_model_display_name,
 )
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
@@ -182,7 +186,8 @@ async def test_athena_throttled_between_polls(
     first = athena_calls()
     assert first > 0
     await entry.runtime_data.coordinator.async_refresh()
-    assert athena_calls() == first
+    # Only the requested upload queue is polled on this refresh.
+    assert athena_calls() == first + 1
 
 
 async def test_athena_offline_device_does_not_fail_update(
@@ -197,3 +202,25 @@ async def test_athena_offline_device_does_not_fail_update(
     device = entry.runtime_data.coordinator.data["devices"][DONGLE_ID]
     assert device["car_running"] is None
     assert device["car_battery_voltage"] is None
+
+
+def test_stock_openpilot_remote() -> None:
+    """Only the official repository identifies stock openpilot."""
+    assert _is_stock_openpilot("github.com/commaai/openpilot")
+    assert _is_stock_openpilot("https://github.com/commaai/openpilot.git")
+    assert _is_stock_openpilot("git@github.com:commaai/openpilot.git")
+    assert not _is_stock_openpilot("github.com/sunnypilot/sunnypilot")
+    assert not _is_stock_openpilot("github.com/example/commaai/openpilot")
+    assert not _is_stock_openpilot(None)
+
+
+def test_network_enum_mapping() -> None:
+    """Handle both named and numeric cereal enums without guessing."""
+    assert [_network_enum(i, NETWORK_TYPES) for i in range(7)] == list(NETWORK_TYPES)
+    assert _network_enum("cell4G", NETWORK_TYPES) == "cell4g"
+    assert _network_enum("wifi", NETWORK_TYPES) == "wifi"
+    assert _network_enum(4, NETWORK_STRENGTHS) == "great"
+    assert _network_enum(0, NETWORK_STRENGTHS) is None
+    assert _network_enum("unknown", NETWORK_STRENGTHS) is None
+    for value in (None, True, -1, 7, "invalid"):
+        assert _network_enum(value, NETWORK_TYPES) is None

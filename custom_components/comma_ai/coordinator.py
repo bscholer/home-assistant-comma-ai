@@ -48,6 +48,12 @@ class CommaDevice(TypedDict):
     car_running: bool | None
     panda_state: dict[str, Any] | None
     driving_model: str | None
+    network_type: str | None
+    network_strength: str | None
+    network_metered: bool | None
+    requested_upload_status: str | None
+    requested_upload_count: int | None
+    requested_upload_progress: float | None
 
 
 class AthenaData(TypedDict):
@@ -57,11 +63,26 @@ class AthenaData(TypedDict):
     car_running: bool | None
     panda_state: dict[str, Any] | None
     driving_model: str | None
+    network_type: str | None
+    network_strength: str | None
+    network_metered: bool | None
 
 
 NO_ATHENA_DATA = AthenaData(
-    car_battery_voltage=None, car_running=None, panda_state=None, driving_model=None
+    car_battery_voltage=None, car_running=None, panda_state=None, driving_model=None,
+    network_type=None, network_strength=None, network_metered=None,
 )
+
+
+NETWORK_TYPES = ("none", "wifi", "cell2g", "cell3g", "cell4g", "cell5g", "ethernet")
+NETWORK_STRENGTHS = (None, "poor", "moderate", "good", "great")
+
+
+def _network_enum(value: Any, options: tuple[str | None, ...]) -> str | None:
+    """Accept both cereal enum names and integer representations."""
+    if type(value) is int and 0 <= value < len(options):
+        return options[value]
+    return value.lower() if isinstance(value, str) and value.lower() in options else None
 
 
 def _get_active_model_display_name(model_manager: dict[str, Any] | None) -> str | None:
@@ -76,6 +97,42 @@ def _get_active_model_display_name(model_manager: dict[str, Any] | None) -> str 
     if not active_bundle:
         return None
     return active_bundle.get("displayName")
+
+
+def _summarize_requested_uploads(
+    uploads: list[dict[str, Any]] | None,
+) -> tuple[str | None, int | None, float | None]:
+    """Summarize only Athena-requested transfers (not background logger uploads)."""
+    if uploads is None:
+        return None, None, None
+    active = [item for item in uploads if item.get("current") is True]
+    progress = [
+        float(item["progress"]) for item in active
+        if isinstance(item.get("progress"), (int, float))
+        and 0 <= item["progress"] <= 1
+    ]
+    if active:
+        status = "uploading"
+    elif any(isinstance(item.get("retry_count"), int) and item["retry_count"] > 0 for item in uploads):
+        status = "retrying"
+    elif uploads:
+        status = "queued"
+    else:
+        status = "idle"
+    # Equal-weighted active file progress, not a byte-weighted backlog percentage.
+    percent = round(sum(progress) / len(progress) * 100, 1) if progress else None
+    return status, len(uploads), percent
+
+
+def _is_stock_openpilot(remote: Any) -> bool:
+    """Recognize the official repository, not similarly named forks."""
+    if not isinstance(remote, str):
+        return False
+    normalized = remote.lower().strip().rstrip("/")
+    for prefix in ("https://", "http://", "ssh://git@", "git@"):
+        normalized = normalized.removeprefix(prefix)
+    normalized = normalized.replace("github.com:", "github.com/", 1).removesuffix(".git")
+    return normalized == "github.com/commaai/openpilot"
 
 
 class CommaCoordinatorData(TypedDict):
@@ -129,6 +186,7 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
             # athena goes over the device's own (often metered) connection, so poll it less often
             fetch_athena = time.monotonic() - self._athena_fetched_at >= ATHENA_UPDATE_INTERVAL
             athena_tasks = {}
+            upload_tasks = {}
             routes_tasks = {}
             async with asyncio.TaskGroup() as tg:
                 for device in devices_list:
@@ -143,6 +201,9 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
                         athena_tasks[dongle_id] = tg.create_task(
                             self._get_athena_data(dongle_id)
                         )
+                    upload_tasks[dongle_id] = tg.create_task(
+                        self._get_requested_uploads(dongle_id)
+                    )
                     routes_tasks[dongle_id] = tg.create_task(
                         self._get_device_routes(dongle_id)
                     )
@@ -156,6 +217,9 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
                 location = location_tasks[dongle_id].result()
                 athena = self._athena_cache.get(dongle_id, NO_ATHENA_DATA)
                 latest_route = self._latest_route(routes_tasks[dongle_id].result())
+                status, count, progress = _summarize_requested_uploads(
+                    upload_tasks[dongle_id].result()
+                )
                 
                 devices[dongle_id] = CommaDevice(
                     dongle_id=dongle_id,
@@ -180,6 +244,12 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
                     car_running=athena["car_running"],
                     panda_state=athena["panda_state"],
                     driving_model=athena["driving_model"],
+                    network_type=athena["network_type"],
+                    network_strength=athena["network_strength"],
+                    network_metered=athena["network_metered"],
+                    requested_upload_status=status,
+                    requested_upload_count=count,
+                    requested_upload_progress=progress,
                 )
 
             return CommaCoordinatorData(
@@ -241,14 +311,29 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
             return NO_ATHENA_DATA
 
         _LOGGER.debug("Athena pandaStates for %s: %s", dongle_id, panda_states)
+        network_type = _network_enum((device_state or {}).get("networkType"), NETWORK_TYPES)
         return AthenaData(
             car_battery_voltage=panda_states[0]["voltage"] / 1000 if panda_states else None,
             car_running=device_state.get("started") if device_state else None,
             panda_state=panda_states[0] if panda_states else None,
-            driving_model=await self._get_driving_model(dongle_id),
+            driving_model=await self._get_driving_model(dongle_id, bool(device_state or panda_states)),
+            network_type=network_type,
+            network_strength=_network_enum((device_state or {}).get("networkStrength"), NETWORK_STRENGTHS),
+            network_metered=(device_state or {}).get("networkMetered")
+            if isinstance((device_state or {}).get("networkMetered"), bool) else None,
         )
 
-    async def _get_driving_model(self, dongle_id: str) -> str | None:
+    async def _get_requested_uploads(self, dongle_id: str) -> list[dict[str, Any]] | None:
+        """Keep unsupported or unavailable upload RPCs isolated from other sensors."""
+        try:
+            return await self.api_client.get_requested_uploads(dongle_id)
+        except CommaAuthError:
+            raise
+        except Exception:
+            _LOGGER.debug("Could not fetch requested uploads for %s", dongle_id)
+            return None
+
+    async def _get_driving_model(self, dongle_id: str, reachable: bool) -> str | None:
         """Get the active driving model, or None when it is not reported.
 
         The ``modelManagerSP`` message is large and only published by sunnypilot
@@ -263,5 +348,18 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
             raise
         except Exception:
             _LOGGER.debug("Could not fetch model manager for %s", dongle_id)
-            return None
-        return _get_active_model_display_name(model_manager)
+            model_manager = None
+        model = _get_active_model_display_name(model_manager)
+        if model or not reachable:
+            return model
+        # Query the running software, not the most recently uploaded route.
+        try:
+            response = await self.api_client.athena_rpc(dongle_id, "getVersion", timeout=10)
+            version = response.get("result")
+            if isinstance(version, dict) and _is_stock_openpilot(version.get("remote")):
+                return "Not applicable"
+        except CommaAuthError:
+            raise
+        except Exception:
+            _LOGGER.debug("Could not identify running software for %s", dongle_id)
+        return None
