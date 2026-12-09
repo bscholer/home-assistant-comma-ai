@@ -7,13 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- Requested upload status, queue count, and active progress sensors.
-- Network type and signal strength sensors.
-
-### Changed
-- Show Not applicable for the driving model on confirmed stock openpilot.
-
 ### Planned
 - Historical route visualization
 - Navigation destination setting
@@ -22,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Services for advanced operations
 - Multi-language translations
 - Automatic token expiration warnings
+
+## [1.3.0] - 2026-12-09
+
+### Added
+- Requested upload status, queue count and active progress sensors, for files requested from comma connect. Background driving-data uploads are not included. Thanks @IIAIronWolf (#24)
+- Network type and signal strength sensors (diagnostic), with a `metered` attribute on network type. Thanks @IIAIronWolf (#24)
+
+### Changed
+- Driving model shows Not applicable instead of unknown on online devices identified as stock openpilot. Thanks @IIAIronWolf (#24)
 
 ## [1.2.0] - 2026-11-23
 
