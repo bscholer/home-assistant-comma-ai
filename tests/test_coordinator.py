@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
+from aiohttp import ClientConnectionError
 from custom_components.comma_ai.const import DOMAIN
 from custom_components.comma_ai.coordinator import (
     CommaDataUpdateCoordinator,
@@ -154,6 +156,23 @@ async def test_missing_device_data_degrades_to_unknown(
     assert state.state == "unknown"
     state = hass.states.get(_entity_id(hass, "sensor", "total_minutes"))
     assert state.state == "unknown"
+
+
+@pytest.mark.parametrize("error", [ClientConnectionError, TimeoutError])
+async def test_dropped_device_call_does_not_fail_update(
+    hass: HomeAssistant, aioclient_mock, error
+) -> None:
+    """A connection that drops on one device call leaves the rest working."""
+    aioclient_mock.get(f"{API}/v1.1/devices/{DONGLE_ID}/stats", exc=error)
+    register_api(aioclient_mock)
+    entry = make_entry()
+    await _setup(hass, entry)
+
+    assert entry.state is ConfigEntryState.LOADED
+    state = hass.states.get(_entity_id(hass, "sensor", "total_minutes"))
+    assert state.state == "unknown"
+    state = hass.states.get(_entity_id(hass, "sensor", "git_branch"))
+    assert state.state == "dev"
 
 
 async def test_athena_fetched_right_after_boot(

@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Multi-language translations
 - Automatic token expiration warnings
 
+### Fixed
+- A dropped connection while reading stats, location or routes no longer makes every entity unavailable
+
 ## [1.3.0] - 2026-12-09
 
 ### Added
