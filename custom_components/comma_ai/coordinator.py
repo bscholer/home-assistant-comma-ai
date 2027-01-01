@@ -8,6 +8,7 @@ import time
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, TypedDict
 
+from aiohttp import ClientError
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -21,6 +22,9 @@ if TYPE_CHECKING:
     from .api import CommaAPIClient
 
 _LOGGER = logging.getLogger(__name__)
+
+# The API answered with an error, or could not be reached at all
+API_ERRORS = (CommaAPIError, ClientError, TimeoutError)
 
 
 class CommaDevice(TypedDict):
@@ -262,7 +266,7 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
                 if err.subgroup(CommaAuthError):
                     raise ConfigEntryAuthFailed("JWT token is invalid or expired") from err
                 err = err.exceptions[0]
-            if isinstance(err, CommaAPIError):
+            if isinstance(err, API_ERRORS):
                 raise UpdateFailed(f"Error communicating with API: {err}") from err
             raise UpdateFailed(f"Unexpected error: {err}") from err
 
@@ -270,7 +274,7 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
         """Get device stats, return None if not available."""
         try:
             return await self.api_client.get_device_stats(dongle_id)
-        except CommaAPIError:
+        except API_ERRORS:
             _LOGGER.debug("Could not fetch stats for device %s", dongle_id)
             return None
 
@@ -278,7 +282,7 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
         """Get device location, return None if not available."""
         try:
             return await self.api_client.get_device_location(dongle_id)
-        except CommaAPIError:
+        except API_ERRORS:
             _LOGGER.debug("Could not fetch location for device %s", dongle_id)
             return None
 
@@ -286,7 +290,7 @@ class CommaDataUpdateCoordinator(DataUpdateCoordinator[CommaCoordinatorData]):
         """Get recent device routes, return an empty list if not available."""
         try:
             return await self.api_client.get_device_routes(dongle_id)
-        except CommaAPIError:
+        except API_ERRORS:
             _LOGGER.debug("Could not fetch routes for device %s", dongle_id)
             return []
 
